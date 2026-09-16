@@ -57,6 +57,14 @@ static void MX_USART2_UART_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+int is_button_pressed(void){
+
+	uint32_t reg_reading = GPIOC->IDR; //GPIOC is in IDR
+	uint32_t button_mask = 1 << 13; //skapa button mask for endast PC13
+
+	return reg_reading & button_mask; //returna endast PC13
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -99,7 +107,7 @@ int main(void)
 
   while (1)
   {
-    pressed = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+    pressed = is_button_pressed();
 
     if(pressed){
 
