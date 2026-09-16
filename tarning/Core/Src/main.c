@@ -57,6 +57,46 @@ static void MX_USART2_UART_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+//*****************7SEG koden***************************
+
+//Hexademical array med respektive addresser
+const uint16_t sseg[10] = {
+
+		0x05F, // 0
+		0x006, // 1
+		0x09B, // 2
+		0x08F, // 3
+		0x0C6, // 4
+		0x0CD, // 5
+		0x0DD, // 6
+		0x007, // 7
+		0x0DF, // 8
+		0x0CF, // 9
+};
+
+//error address
+const uint16_t sseg_err = 0x1AC;
+
+//7SEG funktion
+void put_on_sseg(uint8_t dec_nbr){
+
+	uint16_t value;
+
+	//numbers displayed from 0-9
+	if(dec_nbr <= 9){
+		value = sseg[dec_nbr];
+	}
+	else{
+		//ogiltiga siffror visar error
+		value = sseg_err;
+	}
+
+	//send bit pattern to GPIOC ODR
+	GPIOC->ODR = value;
+
+}
+
+
 //*******************Knapp koden**************************
 int is_button_pressed(void){
 
@@ -179,6 +219,16 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
+  /*
+  for(uint8_t i = 0; i <= 9; i++){
+
+  	put_on_sseg(i);
+  	HAL_Delay(333);
+  }
+
+  put_on_sseg(88);
+  */
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -190,31 +240,33 @@ int main(void)
   //*******************While loopen for the knappen och LED************************
   while (1)
   {
+    /* USER CODE END WHILE */
+	/* USER CODE BEGIN 3 */
+	pressed = is_button_pressed();
 
-    pressed = is_button_pressed();
+	if(pressed){
+	    HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin, GPIO_PIN_SET);
 
-    if(pressed){
-    	HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin, GPIO_PIN_SET);
+	    //dice koden when the button is pressed
+	    die_value++;
 
-    	//dice koden when the button is pressed
-    	die_value++;
+	    if(die_value > 6){
+	    	die_value = 1;
+	    }
+	}
+	else{
 
-    	if(die_value > 6){
-    		die_value = 1;
-    	}
-    }
-    else{
+	    GPIO_TypeDef* ld_gpio    = GPIOB; //LD4 is in PB13 so it's GIOB
+	    uint16_t	  ld_pin_nbr = 13; //13 is right since CubeMX shows pin 13
+	    uint16_t	  ld_pin     = 0x01 << ld_pin_nbr;
 
-    	GPIO_TypeDef* ld_gpio    = GPIOB; //LD4 is in PB13 so it's GIOB
-    	uint16_t	  ld_pin_nbr = 13; //13 is right since CubeMX shows pin 13
-    	uint16_t	  ld_pin     = 0x01 << ld_pin_nbr;
+	    HAL_GPIO_WritePin(ld_gpio, ld_pin, GPIO_PIN_RESET);
+	}
 
-    	HAL_GPIO_WritePin(ld_gpio, ld_pin, GPIO_PIN_RESET);
-    }
-
-    //Visa dice values med LED
-    put_die_dots(die_value);
-    HAL_Delay(100);
+	//Visa dice values med LED
+	put_die_dots(die_value);
+	put_on_sseg(die_value);
+	HAL_Delay(1);
   }
   /* USER CODE END 3 */
 }
@@ -322,6 +374,10 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_3
+                          |GPIO_PIN_4|GPIO_PIN_6|GPIO_PIN_7|GPIO_PIN_8, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOA, DI_A_Pin|DI_B_Pin|SMPS_EN_Pin|SMPS_V1_Pin
                           |SMPS_SW_Pin|DI_C_Pin|DI_D_Pin|DI_E_Pin
                           |DI_F_Pin|DI_G_Pin, GPIO_PIN_RESET);
@@ -334,6 +390,15 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(B1_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : PC0 PC1 PC2 PC3
+                           PC4 PC6 PC7 PC8 */
+  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_3
+                          |GPIO_PIN_4|GPIO_PIN_6|GPIO_PIN_7|GPIO_PIN_8;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
   /*Configure GPIO pins : DI_A_Pin DI_B_Pin SMPS_EN_Pin SMPS_V1_Pin
                            SMPS_SW_Pin DI_C_Pin DI_D_Pin DI_E_Pin
