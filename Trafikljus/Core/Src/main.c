@@ -76,6 +76,53 @@ static void MX_USART2_UART_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+
+//*************Set traffic lights switch statement******************
+void set_traffic_lights(enum state s){
+
+	HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(CAR_YELLOW_GPIO_Port, CAR_YELLOW_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(CAR_GREEN_GPIO_Port, CAR_GREEN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(PED_GREEN_GPIO_Port, PED_GREEN_Pin, GPIO_PIN_RESET);
+
+	switch(s){
+
+	case s_init:          // 111 11
+		HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(CAR_YELLOW_GPIO_Port, CAR_YELLOW_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(CAR_GREEN_GPIO_Port, CAR_GREEN_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_GREEN_GPIO_Port, PED_GREEN_Pin, GPIO_PIN_SET);
+		break;
+
+	case s_car_go:
+	case s_pushed_wait:   // 001 10
+		HAL_GPIO_WritePin(CAR_GREEN_GPIO_Port, CAR_GREEN_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
+		break;
+
+	case s_cars_stopping:
+	case s_car_start:     // 010 10
+		HAL_GPIO_WritePin(CAR_YELLOW_GPIO_Port, CAR_YELLOW_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
+		break;
+
+	case s_before_walk:
+	case s_after_walk:    // 100 10
+		HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
+		break;
+
+	case s_ped_go: // 100 01
+		HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_GREEN_GPIO_Port, PED_GREEN_Pin, GPIO_PIN_SET);
+		break;
+
+	}
+
+}
+
 /* USER CODE END 0 */
 
 /**
