@@ -73,6 +73,8 @@ void Error_Handler(void);
 #define SMPS_SW_GPIO_Port GPIOA
 #define LD4_Pin GPIO_PIN_13
 #define LD4_GPIO_Port GPIOB
+#define PUSH_LED_Pin GPIO_PIN_9
+#define PUSH_LED_GPIO_Port GPIOC
 #define PED_GREEN_Pin GPIO_PIN_8
 #define PED_GREEN_GPIO_Port GPIOA
 #define PED_RED_Pin GPIO_PIN_9
