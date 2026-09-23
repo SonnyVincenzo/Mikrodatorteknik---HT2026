@@ -133,6 +133,8 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+	enum state st = s_init;
+	enum event ev = ev_none;
 
   /* USER CODE END 1 */
 
@@ -156,6 +158,10 @@ int main(void)
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
+
+  //********************************Test*****************************
+
+  set_traffic_lights(s_init);
 
   /* USER CODE END 2 */
 
