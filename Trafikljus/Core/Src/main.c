@@ -21,14 +21,17 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+
+//events detected in polling loop
 enum event{
 
-	ev_none,
-	ev_button_push,
-	ev_state_timeout
+	ev_none,         // no event occurred
+	ev_button_push,  // button push event
+	ev_state_timeout // current state timer is zero
 
 };
 
+// each state for traffic light
 enum state{
 
 	s_init,
@@ -78,6 +81,23 @@ static void MX_USART2_UART_Init(void);
 
 
 //*************Set traffic lights switch statement******************
+
+
+//*****press button to activate button LED*********
+// read active-high push button
+int is_button_pressed(void){
+
+	if(HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_13) == GPIO_PIN_SET){
+
+		return 1;
+	}
+	else{
+
+		return 0;
+	}
+
+}
+
 void set_traffic_lights(enum state s){
 
 	HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_RESET);
@@ -133,8 +153,19 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+
+	//current state and current event
 	enum state st = s_init;
 	enum event ev = ev_none;
+
+	//detect a new button press
+	int curr_press = 0;
+	int last_press = 0;
+
+	//polling state timeouts (ms)
+	uint32_t ticks_left_in_state = 0;
+	uint32_t curr_tick = 0;
+	uint32_t last_tick = 0;
 
   /* USER CODE END 1 */
 
@@ -159,9 +190,11 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  //********************************Test*****************************
-
+  //************initialise traffic light state****************
   set_traffic_lights(s_init);
+
+  //store last tick for polling
+  last_tick = HAL_GetTick();
 
   /* USER CODE END 2 */
 
@@ -169,6 +202,189 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+
+	  //start every loop with no event
+	  ev = ev_none;
+
+	  //read button
+	  curr_press = is_button_pressed();
+
+	  //LED for button indicator (PUSH_LED)
+	  if(curr_press){
+
+		  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_SET);
+	  }
+	  else{
+		  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_RESET);
+	  }
+
+	  /*Detect positive edge (button is pressed now but wasn't pressed last loop.
+	  otherwise holding down the button will look like many presses.
+	  This way it will only register as one event when the button press is held*/
+	  if(curr_press && !last_press){
+		  ev = ev_button_push;
+	  }
+
+	  //remember button state for next loop
+	  last_press = curr_press;
+
+
+	  //*********Tick detection******************
+
+	  //only check for timeout if no button event happened this loop
+	  if(ev == ev_none){
+		  //read current tick
+		  curr_tick = HAL_GetTick();
+
+		  //check if at least one tick has passed
+		  if(curr_tick != last_tick){
+
+			  //only count down if state has active timer
+			  if(ticks_left_in_state > 0){
+
+				  ticks_left_in_state--;
+
+				  //generate timeout event when timer reaches zero
+				  if(ticks_left_in_state == 0){
+					  ev = ev_state_timeout;
+				  }
+			  }
+
+			  //save current tick for next polling iteration
+			  last_tick = curr_tick;
+		  }
+	  }
+
+	  //switch statement to handle event on current state
+	  switch(st){
+
+	  	  case s_init:
+	  		  //s_init has no timer it only changes when button presses
+	  		  if(ev == ev_button_push){
+
+	  			  //clear event after handling it
+	  			  ev = ev_none;
+
+	  			  //move to s_before_walk state
+	  			  st = s_before_walk;
+
+	  			  ticks_left_in_state = 2000;
+
+	  			  //output only changes when state transition occurs
+	  			  set_traffic_lights(s_before_walk);
+	  		  }
+	  		  break;
+
+	  	  case s_car_go:
+
+	  		  //car light stays green until button is pressed
+	  		  if(ev == ev_button_push){
+
+	  			  ev = ev_none;
+
+	  			  //keep cars green for another 2000 ticks after button press
+	  			  st = s_pushed_wait;
+	  			  ticks_left_in_state = 2000;
+
+	  			  set_traffic_lights(s_pushed_wait);
+	  		  }
+	  		  break;
+
+	  	  case s_pushed_wait:
+
+		  	  //wait until timer expires
+		  	  if(ev == ev_state_timeout){
+
+		  		  ev = ev_none;
+
+		  		  // change to cars stopping state
+		  		  st = s_cars_stopping;
+
+		  		  ticks_left_in_state = 1000;
+
+		  		  set_traffic_lights(s_cars_stopping);
+		  	  }
+		  	  break;
+
+	  	  case s_cars_stopping:
+
+	  		  if(ev == ev_state_timeout){
+
+	  			  ev = ev_none;
+
+	  			  //move to before walk state
+	  			  st = s_before_walk;
+
+	  			  ticks_left_in_state = 2000;
+
+	  			  set_traffic_lights(s_before_walk);
+	  		  }
+	  		  break;
+
+	  	  case s_before_walk:
+
+	  		  if(ev == ev_state_timeout){
+
+	  			  ev = ev_none;
+
+	  			  //move to pedestrian go state
+	  			  st = s_ped_go;
+
+	  			  ticks_left_in_state = 2000;
+
+	  			  set_traffic_lights(s_ped_go);
+	  		  }
+	  		  break;
+
+	  	  case s_ped_go:
+
+	  		  if(ev == ev_state_timeout){
+
+	  			  ev = ev_none;
+
+	  			  //move to after walk state
+	  			  st = s_after_walk;
+
+	  			  ticks_left_in_state = 2000;
+
+	  			  set_traffic_lights(s_after_walk);
+	  		  }
+	  		  break;
+
+	  	  case s_after_walk:
+
+	  		  if(ev == ev_state_timeout){
+
+	  			  ev = ev_none;
+
+	  			  //move to car start state
+	  			  st = s_car_start;
+
+	  			  ticks_left_in_state = 2000;
+
+	  			  set_traffic_lights(s_car_start);
+	  		  }
+	  		  break;
+
+	  	  case s_car_start:
+
+	  		  if(ev == ev_state_timeout){
+
+	  			  ev = ev_none;
+
+	  			  //return to car go state (back around again)
+	  			  st = s_car_go;
+
+	  			  //no timer, car light stays green until button is pressed
+	  			  ticks_left_in_state = 0;
+
+	  			  set_traffic_lights(s_car_go);
+	  		  }
+	  		  break;
+
+	  }
+
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -285,7 +501,10 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : PC13 */
+  /* Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_RESET);
+
+  /* Configure GPIO pin : PC13 */
   GPIO_InitStruct.Pin = GPIO_PIN_13;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
@@ -312,6 +531,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LD4_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PUSH_LED_Pin */
+  GPIO_InitStruct.Pin = PUSH_LED_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(PUSH_LED_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
