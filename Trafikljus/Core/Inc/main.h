@@ -54,6 +54,8 @@ void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
 
+void my_systick_handler();
+
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/

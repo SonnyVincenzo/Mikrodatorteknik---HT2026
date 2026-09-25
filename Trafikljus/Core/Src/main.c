@@ -22,14 +22,26 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-//events detected in polling loop
+//events used by state machine
 enum event{
 
-	ev_none,         // no event occurred
-	ev_button_push,  // button push event
-	ev_state_timeout // current state timer is zero
+	ev_none,          // no event occurred
+	ev_button_push,   // button push event
+	ev_state_timeout, // current state timer is zero
+	ev_error = -99    // error value for event queue
 
 };
+
+#define EVQ_SIZE 10
+
+enum event evq[EVQ_SIZE];
+int evq_count 	 	= 0;
+int evq_front_ix 	= 0;
+int evq_rear_ix  	= 0;
+
+//state timeout counter that systick uses
+uint32_t ticks_left_in_state = 0;
+
 
 // each state for traffic light
 enum state{
@@ -80,24 +92,85 @@ static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN 0 */
 
 
-//*************Set traffic lights switch statement******************
+//************event queue initialization function*******************
+void evq_init(){
 
+	//go through every index in event queue
+	for(int i = 0; i < EVQ_SIZE; i++){
 
-//*****press button to activate button LED*********
-// read active-high push button
-int is_button_pressed(void){
-
-	if(HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_13) == GPIO_PIN_SET){
-
-		return 1;
+		//mark queue index as empty or unused
+		evq[i] = ev_error;
 	}
-	else{
-
-		return 0;
-	}
-
 }
 
+//*************push function for queue, add events*******************************
+void evq_push_back(enum event e){
+
+	//only add event if queue is not full
+	if(evq_count < EVQ_SIZE){
+		//store new event at current rear index
+		evq[evq_rear_ix] = e;
+		//move rear index to next position
+		evq_rear_ix++;
+		//if rear index reaches end of queue, go back to index 0
+		evq_rear_ix %= EVQ_SIZE;
+		evq_count++;
+	}
+}
+
+//*******************pop function for queue, remove events**********************
+enum event evq_pop_front(){
+
+	//if queue is empty, return ev_none
+	enum event e = ev_none;
+
+	//only remove event if queue contains something
+	if(evq_count > 0){
+		//read oldest event from front of queue
+		e = evq[evq_front_ix];
+		//mark old queue index as empty or unused
+		evq[evq_front_ix] = ev_error;
+		//move front index to the next position
+		evq_front_ix++;
+		//if front index reaches end of queue, go back to index 0
+		evq_front_ix %= EVQ_SIZE;
+		evq_count--;
+	}
+
+	//return event that was removed
+	return e;
+}
+
+//************systick timeout handler*******************
+
+void my_systick_handler(void){
+
+	//only count down if current state has timer
+	if(ticks_left_in_state > 0){
+
+		ticks_left_in_state--;
+
+		//when timer is 0, add timeout event to queue
+		if(ticks_left_in_state == 0){
+
+			evq_push_back(ev_state_timeout);
+		}
+	}
+}
+
+
+//******replacement functions for push button LED for interrupt***************
+//turn on button LED
+void push_button_light_on(void){
+	  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_SET);
+}
+
+//turn off button LED
+void push_button_light_off(void){
+	  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_RESET);
+}
+
+//*************Set traffic lights switch statement******************
 void set_traffic_lights(enum state s){
 
 	HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_RESET);
@@ -134,7 +207,7 @@ void set_traffic_lights(enum state s){
 		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
 		break;
 
-	case s_ped_go: // 100 01
+	case s_ped_go: 		  // 100 01
 		HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_SET);
 		HAL_GPIO_WritePin(PED_GREEN_GPIO_Port, PED_GREEN_Pin, GPIO_PIN_SET);
 		break;
@@ -157,15 +230,6 @@ int main(void)
 	//current state and current event
 	enum state st = s_init;
 	enum event ev = ev_none;
-
-	//detect a new button press
-	int curr_press = 0;
-	int last_press = 0;
-
-	//polling state timeouts (ms)
-	uint32_t ticks_left_in_state = 0;
-	uint32_t curr_tick = 0;
-	uint32_t last_tick = 0;
 
   /* USER CODE END 1 */
 
@@ -190,15 +254,12 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  //*********************initialize button state***********************
-  curr_press = is_button_pressed();
-  last_press = curr_press;
+  //initialize event queue
+  evq_init();
 
   //************initialize traffic light state****************
   set_traffic_lights(s_init);
 
-  //store last tick for polling
-  last_tick = HAL_GetTick();
 
   /* USER CODE END 2 */
 
@@ -208,56 +269,8 @@ int main(void)
   {
 
 	  //start every loop with no event
-	  ev = ev_none;
+	  ev = evq_pop_front();
 
-	  //read button
-	  curr_press = is_button_pressed();
-
-	  //LED for button indicator (PUSH_LED)
-	  if(curr_press){
-
-		  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_SET);
-	  }
-	  else{
-		  HAL_GPIO_WritePin(PUSH_LED_GPIO_Port, PUSH_LED_Pin, GPIO_PIN_RESET);
-	  }
-
-	  /*Detect positive edge (button is pressed now but wasn't pressed last loop.
-	  otherwise holding down the button will look like many presses.
-	  This way it will only register as one event when the button press is held*/
-	  if(curr_press && !last_press){
-		  ev = ev_button_push;
-	  }
-
-	  //remember button state for next loop
-	  last_press = curr_press;
-
-
-	  //*********Tick detection******************
-
-	  //only check for timeout if no button event happened this loop
-	  if(ev == ev_none){
-		  //read current tick
-		  curr_tick = HAL_GetTick();
-
-		  //check if at least one tick has passed
-		  if(curr_tick != last_tick){
-
-			  //only count down if state has active timer
-			  if(ticks_left_in_state > 0){
-
-				  ticks_left_in_state--;
-
-				  //generate timeout event when timer reaches zero
-				  if(ticks_left_in_state == 0){
-					  ev = ev_state_timeout;
-				  }
-			  }
-
-			  //save current tick for next polling iteration
-			  last_tick = curr_tick;
-		  }
-	  }
 
 	  //switch statement to handle event on current state
 	  switch(st){
@@ -319,6 +332,9 @@ int main(void)
 	  			  ev 					= ev_none; 			// clear event
 	  			  st 					= s_ped_go;			// set next state
 	  			  ticks_left_in_state 	= 2000;				// set next timeout
+
+	  			  //turn off button LED after it's been pressed
+	  			  push_button_light_off();
 
 	  			  set_traffic_lights(s_ped_go);				// set output
 	  		  }
@@ -527,6 +543,22 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+//******************button interrupt callback****************************
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
+
+	//check that interrupt came from PC13
+	if(GPIO_Pin == GPIO_PIN_13){
+
+		//turn on button LED
+		push_button_light_on();
+
+		//add a button press event to event queue
+		evq_push_back(ev_button_push);
+	}
+
+}
 
 /* USER CODE END 4 */
 
