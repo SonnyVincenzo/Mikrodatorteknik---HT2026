@@ -190,7 +190,11 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  //************initialise traffic light state****************
+  //*********************initialize button state***********************
+  curr_press = is_button_pressed();
+  last_press = curr_press;
+
+  //************initialize traffic light state****************
   set_traffic_lights(s_init);
 
   //store last tick for polling
@@ -262,16 +266,11 @@ int main(void)
 	  		  //s_init has no timer it only changes when button presses
 	  		  if(ev == ev_button_push){
 
-	  			  //clear event after handling it
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_before_walk;	// set next state
+	  			  ticks_left_in_state 	= 2000;				// set next timeout
 
-	  			  //move to s_before_walk state
-	  			  st = s_before_walk;
-
-	  			  ticks_left_in_state = 2000;
-
-	  			  //output only changes when state transition occurs
-	  			  set_traffic_lights(s_before_walk);
+	  			  set_traffic_lights(s_before_walk);		// set output
 	  		  }
 	  		  break;
 
@@ -280,13 +279,11 @@ int main(void)
 	  		  //car light stays green until button is pressed
 	  		  if(ev == ev_button_push){
 
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_pushed_wait;	// set next state
+	  			  ticks_left_in_state 	= 2000;				// set next timeout
 
-	  			  //keep cars green for another 2000 ticks after button press
-	  			  st = s_pushed_wait;
-	  			  ticks_left_in_state = 2000;
-
-	  			  set_traffic_lights(s_pushed_wait);
+	  			  set_traffic_lights(s_pushed_wait);		// set output
 	  		  }
 	  		  break;
 
@@ -295,14 +292,11 @@ int main(void)
 		  	  //wait until timer expires
 		  	  if(ev == ev_state_timeout){
 
-		  		  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_cars_stopping;	// set next state
+	  			  ticks_left_in_state 	= 1000;				// set next timeout
 
-		  		  // change to cars stopping state
-		  		  st = s_cars_stopping;
-
-		  		  ticks_left_in_state = 1000;
-
-		  		  set_traffic_lights(s_cars_stopping);
+	  			  set_traffic_lights(s_cars_stopping);		// set output
 		  	  }
 		  	  break;
 
@@ -310,14 +304,11 @@ int main(void)
 
 	  		  if(ev == ev_state_timeout){
 
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_before_walk;	// set next state
+	  			  ticks_left_in_state 	= 2000;				// set next timeout
 
-	  			  //move to before walk state
-	  			  st = s_before_walk;
-
-	  			  ticks_left_in_state = 2000;
-
-	  			  set_traffic_lights(s_before_walk);
+	  			  set_traffic_lights(s_before_walk);		// set output
 	  		  }
 	  		  break;
 
@@ -325,14 +316,11 @@ int main(void)
 
 	  		  if(ev == ev_state_timeout){
 
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_ped_go;			// set next state
+	  			  ticks_left_in_state 	= 2000;				// set next timeout
 
-	  			  //move to pedestrian go state
-	  			  st = s_ped_go;
-
-	  			  ticks_left_in_state = 2000;
-
-	  			  set_traffic_lights(s_ped_go);
+	  			  set_traffic_lights(s_ped_go);				// set output
 	  		  }
 	  		  break;
 
@@ -340,14 +328,11 @@ int main(void)
 
 	  		  if(ev == ev_state_timeout){
 
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_after_walk;		// set next state
+	  			  ticks_left_in_state 	= 2000;				// set next timeout
 
-	  			  //move to after walk state
-	  			  st = s_after_walk;
-
-	  			  ticks_left_in_state = 2000;
-
-	  			  set_traffic_lights(s_after_walk);
+	  			  set_traffic_lights(s_after_walk);			// set output
 	  		  }
 	  		  break;
 
@@ -355,14 +340,11 @@ int main(void)
 
 	  		  if(ev == ev_state_timeout){
 
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			// clear event
+	  			  st 					= s_car_start;		// set next state
+	  			  ticks_left_in_state 	= 2000;				// set next timeout
 
-	  			  //move to car start state
-	  			  st = s_car_start;
-
-	  			  ticks_left_in_state = 2000;
-
-	  			  set_traffic_lights(s_car_start);
+	  			  set_traffic_lights(s_car_start);			// set output
 	  		  }
 	  		  break;
 
@@ -370,15 +352,11 @@ int main(void)
 
 	  		  if(ev == ev_state_timeout){
 
-	  			  ev = ev_none;
+	  			  ev 					= ev_none; 			 // clear event
+	  			  st 					= s_car_go; 		 // return to car go state (back around again)
+	  			  ticks_left_in_state 	= 0; 				 // no timer, car light stays green until button is pressed
 
-	  			  //return to car go state (back around again)
-	  			  st = s_car_go;
-
-	  			  //no timer, car light stays green until button is pressed
-	  			  ticks_left_in_state = 0;
-
-	  			  set_traffic_lights(s_car_go);
+	  			  set_traffic_lights(s_car_go);				 //set output
 	  		  }
 	  		  break;
 
