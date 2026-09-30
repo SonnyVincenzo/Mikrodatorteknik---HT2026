@@ -195,9 +195,15 @@ void set_traffic_lights(enum state s){
 		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
 		break;
 
-	case s_cars_stopping:
-	case s_car_start:     // 010 10
+	case s_cars_stopping:   // 010 10
 		HAL_GPIO_WritePin(CAR_YELLOW_GPIO_Port, CAR_YELLOW_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
+		break;
+
+	case s_car_start:
+		HAL_GPIO_WritePin(CAR_RED_GPIO_Port, CAR_RED_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(CAR_YELLOW_GPIO_Port, CAR_YELLOW_Pin, GPIO_PIN_SET);
+
 		HAL_GPIO_WritePin(PED_RED_GPIO_Port, PED_RED_Pin, GPIO_PIN_SET);
 		break;
 
