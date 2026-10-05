@@ -92,6 +92,14 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
+  //**************Test Display****************************
+  for(int i = 0; i < 10; i++){
+	  uint32_t dly = 250;				HAL_Delay(dly);
+	  qs_put_big_num(i);				HAL_Delay(dly);
+	  qs_put_digits(i, i, i, i, 0);		HAL_Delay(dly);
+	  qs_put_digits(i, i, i, i, 1);		HAL_Delay(dly);
+  }
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
