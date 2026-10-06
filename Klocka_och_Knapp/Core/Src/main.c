@@ -18,11 +18,12 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "quad_sseg.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "quad_sseg.h"
+//for sscanf()
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -52,7 +53,12 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
+void uart_print_menu(void);
+int uart_get_menu_choice(void);
+void uart_print_bad_choice(void);
 
+void clock_mode(void);
+void button_mode(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -92,13 +98,6 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  //**************Test Display****************************
-  for(int i = 0; i < 10; i++){
-	  uint32_t dly = 250;				HAL_Delay(dly);
-	  qs_put_big_num(i);				HAL_Delay(dly);
-	  qs_put_digits(i, i, i, i, 0);		HAL_Delay(dly);
-	  qs_put_digits(i, i, i, i, 1);		HAL_Delay(dly);
-  }
 
   /* USER CODE END 2 */
 
@@ -106,6 +105,15 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	  uart_print_menu();
+	  int menu_choice = uart_get_menu_choice();
+	  {
+		switch(menu_choice){
+		case 1: 			 clock_mode();  break;
+		case 2: 			button_mode();  break;
+		default:  uart_print_bad_choice();	break;
+		}
+	  }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -255,12 +263,100 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(SEG_DIO_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : MY_BTN_Pin */
+  GPIO_InitStruct.Pin = MY_BTN_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(MY_BTN_GPIO_Port, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
+
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
+void uart_print_menu(void){
+
+	//Menu text choice
+	char menu[] =
+			"\r\n"
+			"This is very nice menu, yes?\r\n"
+			"Choose your density:\r\n"
+			"1. Clock mode.\r\n"
+			"2. Button mode.\r\n"
+			"Choose wisely: ";
+
+	//send menu through USART2
+	HAL_UART_Transmit(&huart2,
+					 (uint8_t *)menu,
+					 sizeof(menu) - 1,
+					 100);
+}
+
+int uart_get_menu_choice(void){
+
+	char str[1] = {'\0'};
+	uint16_t str_len = 1;
+
+	HAL_UART_Receive(&huart2,
+					(uint8_t *)
+					str,
+					str_len,
+					HAL_MAX_DELAY);
+
+
+	int ret = -1;
+	sscanf(str, "%d", &ret);
+	return ret;
+
+
+	/*
+	uint8_t received = 0;
+
+	HAL_UART_Receive(&huart2,
+					&received,
+					1,
+					HAL_MAX_DELAY);
+
+	HAL_UART_Transmit(&huart2,
+					 &received,
+					 1,
+					 100);
+
+	return received - '0';
+	*/
+
+}
+
+void uart_print_bad_choice(void){
+
+	//invalid menu option text
+	char msg[] = "\r\n You chose poorly, skill issue XD \r\n";
+
+	//sent error msg through USART2
+	HAL_UART_Transmit(&huart2,
+					 (uint8_t *)msg,
+					 sizeof(msg) - 1,
+					 100);
+}
+
+void clock_mode(void){
+
+	while(1){
+
+	}
+}
+
+void button_mode(void){
+
+	while(1){
+
+	}
+}
 
 /* USER CODE END 4 */
 
