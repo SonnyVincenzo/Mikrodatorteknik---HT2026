@@ -46,6 +46,9 @@ UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 
+uint16_t button_exti_count;
+uint16_t button_debounced_count;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -313,23 +316,6 @@ int uart_get_menu_choice(void){
 	sscanf(str, "%d", &ret);
 	return ret;
 
-
-	/*
-	uint8_t received = 0;
-
-	HAL_UART_Receive(&huart2,
-					&received,
-					1,
-					HAL_MAX_DELAY);
-
-	HAL_UART_Transmit(&huart2,
-					 &received,
-					 1,
-					 100);
-
-	return received - '0';
-	*/
-
 }
 
 void uart_print_bad_choice(void){
@@ -353,10 +339,31 @@ void clock_mode(void){
 
 void button_mode(void){
 
+	int b1_pressed;
+
 	while(1){
 
+		//Deal with debouncing the button
+		if(1){
+			button_debounced_count = button_exti_count;
+		}
+
+		//Check b1 button (on board, active low)
+		b1_pressed = GPIO_PIN_RESET
+				== HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+		qs_put_big_num(b1_pressed ? button_exti_count
+								  : button_debounced_count);
 	}
 }
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
+
+	if(GPIO_Pin == MY_BTN_Pin){
+
+		button_exti_count++;
+	}
+}
+
 
 /* USER CODE END 4 */
 
