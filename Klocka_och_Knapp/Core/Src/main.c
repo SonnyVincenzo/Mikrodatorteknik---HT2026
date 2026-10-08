@@ -42,6 +42,8 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+TIM_HandleTypeDef htim6;
+
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
@@ -49,12 +51,24 @@ UART_HandleTypeDef huart2;
 uint16_t button_exti_count;
 uint16_t button_debounced_count;
 
+uint32_t last_flank_causing_exti;
+uint32_t last_managed_exti;
+
+//clock variables
+uint8_t colon_on;
+uint8_t hours   = 23;
+uint8_t minutes = 59;
+uint8_t seconds = 45;
+
+#define BOUNCE_DELAY_MS 3
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
+static void MX_TIM6_Init(void);
 /* USER CODE BEGIN PFP */
 void uart_print_menu(void);
 int uart_get_menu_choice(void);
@@ -99,8 +113,11 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_USART2_UART_Init();
+  MX_TIM6_Init();
   /* USER CODE BEGIN 2 */
 
+  //start the timer and enable configured interrupt
+  HAL_TIM_Base_Start_IT(&htim6);
 
   /* USER CODE END 2 */
 
@@ -171,6 +188,44 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief TIM6 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM6_Init(void)
+{
+
+  /* USER CODE BEGIN TIM6_Init 0 */
+
+  /* USER CODE END TIM6_Init 0 */
+
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM6_Init 1 */
+
+  /* USER CODE END TIM6_Init 1 */
+  htim6.Instance = TIM6;
+  htim6.Init.Prescaler = 999;
+  htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim6.Init.Period = 39999;
+  htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim6) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim6, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM6_Init 2 */
+
+  /* USER CODE END TIM6_Init 2 */
+
 }
 
 /**
@@ -332,27 +387,81 @@ void uart_print_bad_choice(void){
 
 void clock_mode(void){
 
-	while(1){
+	int b1_pressed;
 
+	while(1){
+		//Check b1 button (active high)
+		b1_pressed =
+				GPIO_PIN_SET ==
+						HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+		/*
+		 * minutes = 59
+		 * 59 / 10 = 5 when only integers
+		 * 59 % 10 = 9
+		 */
+
+		if(b1_pressed){
+			//b1 held: show HH:MM
+			qs_put_digits(hours / 10  ,
+						  hours % 10  ,
+						  minutes / 10,
+						  minutes % 10,
+						  colon_on);
+		}
+		else{
+			//b1 released: show MM:SS
+			qs_put_digits(minutes / 10,
+						  minutes % 10,
+						  seconds / 10,
+						  seconds % 10,
+						  colon_on);
+		}
 	}
 }
 
 void button_mode(void){
 
 	int b1_pressed;
+	int pressed;
 
 	while(1){
 
-		//Deal with debouncing the button
-		if(1){
-			button_debounced_count = button_exti_count;
+		uint32_t now = HAL_GetTick();
+
+		//check whether new EXTI event has happened and not already been handled
+		if(last_flank_causing_exti != last_managed_exti){
+
+			//wait until enough time has passed since most recent bounce edge
+			//no HAL_Delay is used
+			if((now - last_flank_causing_exti) >= BOUNCE_DELAY_MS){
+				//read real button state after bouncing has settled
+				pressed =
+						GPIO_PIN_RESET ==
+						HAL_GPIO_ReadPin(MY_BTN_GPIO_Port, MY_BTN_Pin);
+
+				//only count the event if the button is actually pressed
+				if(pressed){
+					button_debounced_count++;
+				}
+
+				//mark the EXTI event as handled
+				last_managed_exti = last_flank_causing_exti;
+			}
 		}
 
-		//Check b1 button (on board, active low)
-		b1_pressed = GPIO_PIN_RESET
-				== HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
-		qs_put_big_num(b1_pressed ? button_exti_count
-								  : button_debounced_count);
+		//b1 is active high
+		b1_pressed =
+				GPIO_PIN_SET ==
+				HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+
+		//hold b1:     show raw interrupt count including bounce
+		//release b1:  show button count without bounce
+		if(b1_pressed){
+				qs_put_big_num(button_exti_count);
+		}
+		else{
+				qs_put_big_num(button_debounced_count);
+		}
 	}
 }
 
@@ -360,7 +469,41 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 
 	if(GPIO_Pin == MY_BTN_Pin){
 
+		//raw interrupt count which includes contact bounce
 		button_exti_count++;
+		//save when latest falling edge happened
+		last_flank_causing_exti = HAL_GetTick();
+	}
+}
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim){
+
+	//check that interrupt came from TIM6
+	if(htim->Instance == TIM6){
+		//TIM6 is 2 Hz so code runs every 0.5 seconds
+		colon_on = !colon_on;
+
+		//when colon turns off, 1 second has passed
+		if(colon_on == 0){
+			seconds++;
+
+			//seconds become minutes
+			if(seconds >= 60){
+				seconds = 0;
+				minutes++;
+
+				//minutes become hours
+				if(minutes >= 60){
+					minutes = 0;
+					hours++;
+
+					//hours become days
+					if(hours >= 24){
+						hours = 0;
+					}
+				}
+			}
+		}
 	}
 }
 
