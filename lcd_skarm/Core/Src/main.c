@@ -21,11 +21,20 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdio.h>
+#include "lcd.h"
 
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+
+//struct for clock time variables
+struct clock_data{
+	uint8_t hours;   // 00-23
+	uint8_t minutes; // 00-59
+	uint8_t seconds; // 00-59
+};
 
 /* USER CODE END PTD */
 
@@ -40,9 +49,23 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+I2C_HandleTypeDef hi2c1;
+
+TIM_HandleTypeDef htim2;
+TIM_HandleTypeDef htim6;
+
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+
+//clock object
+struct clock_data my_clock;
+
+//counts timer interrupts waiting to be handled
+volatile uint32_t pending_ticks = 0;
+
+//LCD project
+TextLCDType lcd;
 
 /* USER CODE END PV */
 
@@ -50,12 +73,132 @@ UART_HandleTypeDef huart2;
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
+static void MX_I2C1_Init(void);
+static void MX_TIM6_Init(void);
+static void MX_TIM2_Init(void);
 /* USER CODE BEGIN PFP */
+
+// set clock time function
+void cd_set(struct clock_data * pcd,
+			uint8_t				hrs,
+			uint8_t				min,
+			uint8_t				sec);
+
+//advance clock by 1 second
+void cd_tick(struct clock_data *pcd);
+
+//print clock time through UART
+void uart_print_cd(UART_HandleTypeDef *huart, struct clock_data *pcd);
+
+//display clock time on the LCD
+void lcd_print_cd(TextLCDType *hlcd, struct clock_data *pcd);
+
+//wait until user button is pressed and released
+void wait_for_button_press(void);
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+void cd_set(struct clock_data * pcd,
+			uint8_t				hrs,
+			uint8_t				min,
+			uint8_t				sec){
+
+	pcd->hours 		= hrs;
+	pcd->minutes	= min;
+	pcd->seconds	= sec;
+}
+
+
+void cd_tick(struct clock_data *pcd){
+
+	//advance clock by 1 second
+	pcd->seconds++;
+
+	//check if a minute passed
+	if(pcd->seconds >= 60){
+		pcd->seconds = 0;
+		pcd->minutes++;
+
+		//check if an hour passed
+		if(pcd->minutes >= 60){
+			pcd->minutes = 0;
+			pcd->hours++;
+
+			//reset clock after 23:59:59
+			if(pcd->hours >= 24){
+				pcd->hours = 0;
+			}
+		}
+	}
+}
+
+//print clock time like HH:MM:SS
+void uart_print_cd(UART_HandleTypeDef *huart, struct clock_data *pcd){
+
+	char str[20];
+	uint16_t str_len;
+
+	//format clock with leading zeros
+	str_len = sprintf(str,
+					  "\r%02u:%02u:%02u",
+					  pcd->hours,
+					  pcd->minutes,
+					  pcd->seconds);
+
+	//send formatted time through UART
+	HAL_UART_Transmit(huart,
+					  (uint8_t *)str,
+					  str_len,
+					  HAL_MAX_DELAY);
+}
+
+//display clock time on right corner
+void lcd_print_cd(TextLCDType *hlcd, struct clock_data *pcd){
+
+	char str[17];
+
+	//convert clock values to HH:MM:SS format
+	snprintf(str,
+			 sizeof(str),
+			 "%02u:%02u:%02u",
+			 pcd->hours,
+			 pcd->minutes,
+			 pcd->seconds);
+
+	//move cursor to column 8 on 2nd row
+	TextLCD_Position(hlcd, 8, 1);
+
+	//display formatted time
+	TextLCD_PutStr(hlcd, str);
+}
+
+//wait until user button is pressed and released
+void wait_for_button_press(void){
+
+	//read button state before it's pressed
+	GPIO_PinState idle_state = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+
+	//wait until button changes state
+	while(HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == idle_state){
+
+		//do nothing while waiting for press
+	}
+
+	//delay to reduce button bouncing
+	HAL_Delay(20);
+
+	//wait until button is released
+	while(HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) != idle_state){
+
+		//do nothing while waiting for release
+	}
+
+	HAL_Delay(20);
+
+}
 
 /* USER CODE END 0 */
 
@@ -89,7 +232,35 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_USART2_UART_Init();
+  MX_I2C1_Init();
+  MX_TIM6_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
+
+  //set clock to 23:59:45 to test it
+  cd_set(&my_clock, 23, 59, 45);
+
+  //initialize LCD using I2C1
+  TextLCD_Init(&lcd, &hi2c1, 0x4E);
+
+  //show initial clock time on LCD
+  lcd_print_cd(&lcd, &my_clock);
+
+  /*
+  ////////button test 5 times/////////////
+  for(int i = 0; i < 5; i++){
+
+	  wait_for_button_press();
+
+	  HAL_GPIO_TogglePin(LD4_GPIO_Port, LD4_Pin);
+  }
+*/
+
+  //start TIM6 with interrupts
+  HAL_TIM_Base_Start_IT(&htim6);
+
+  //Display initial clock time through UART
+  uart_print_cd(&huart2, &my_clock);
 
   /* USER CODE END 2 */
 
@@ -97,6 +268,37 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+
+	  uint8_t tick_ready = 0;
+
+	  //remember whether interrupts were already disabled
+	  uint32_t irq_state = __get_PRIMASK();
+
+	  //protect the pending tick counter
+	  __disable_irq();
+
+	  //check if a timer interrupt happened
+	  if(pending_ticks > 0){
+
+		  pending_ticks--;
+		  tick_ready = 1;
+	  }
+
+	  //restore previous interrupt state
+	  __set_PRIMASK(irq_state);
+
+	  if(tick_ready){
+
+		  //clock goes up by 1 second
+		  cd_tick(&my_clock);
+
+		  //print updated clock time through UART
+		  uart_print_cd(&huart2, &my_clock);
+
+		  //update LCD output
+		  lcd_print_cd(&lcd, &my_clock);
+	  }
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -151,6 +353,137 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief I2C1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C1_Init(void)
+{
+
+  /* USER CODE BEGIN I2C1_Init 0 */
+
+  /* USER CODE END I2C1_Init 0 */
+
+  /* USER CODE BEGIN I2C1_Init 1 */
+
+  /* USER CODE END I2C1_Init 1 */
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.Timing = 0x10D19CE4;
+  hi2c1.Init.OwnAddress1 = 0;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0;
+  hi2c1.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Analogue filter
+  */
+  if (HAL_I2CEx_ConfigAnalogFilter(&hi2c1, I2C_ANALOGFILTER_ENABLE) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Digital filter
+  */
+  if (HAL_I2CEx_ConfigDigitalFilter(&hi2c1, 0) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C1_Init 2 */
+
+  /* USER CODE END I2C1_Init 2 */
+
+}
+
+/**
+  * @brief TIM2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM2_Init(void)
+{
+
+  /* USER CODE BEGIN TIM2_Init 0 */
+
+  /* USER CODE END TIM2_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM2_Init 1 */
+
+  /* USER CODE END TIM2_Init 1 */
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 79;
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 4294967295;
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM2_Init 2 */
+
+  /* USER CODE END TIM2_Init 2 */
+
+}
+
+/**
+  * @brief TIM6 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM6_Init(void)
+{
+
+  /* USER CODE BEGIN TIM6_Init 0 */
+
+  /* USER CODE END TIM6_Init 0 */
+
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM6_Init 1 */
+
+  /* USER CODE END TIM6_Init 1 */
+  htim6.Instance = TIM6;
+  htim6.Init.Prescaler = 1999;
+  htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim6.Init.Period = 39999;
+  htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim6) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim6, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM6_Init 2 */
+
+  /* USER CODE END TIM6_Init 2 */
+
 }
 
 /**
@@ -244,6 +577,15 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+//called when a timer interrupt happens
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim){
+
+	//check if interrupt came from TIM6
+	if(htim->Instance == TIM6){
+		pending_ticks++;
+	}
+}
 
 /* USER CODE END 4 */
 
