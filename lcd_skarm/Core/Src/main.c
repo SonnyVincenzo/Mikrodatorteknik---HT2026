@@ -256,6 +256,22 @@ int main(void)
   }
 */
 
+  ///////////display letter test//////////////////
+
+  /*
+  char message[] = "HEJ";
+
+  TextLCD_Position(&lcd, 0, 0);
+
+  for(int i = 0; i < 3; i++){
+
+	  wait_for_button_press();
+
+	  //display next capital letter
+	  TextLCD_PutChar(&lcd, message[i]);
+  }
+	*/
+
   //start TIM6 with interrupts
   HAL_TIM_Base_Start_IT(&htim6);
 
