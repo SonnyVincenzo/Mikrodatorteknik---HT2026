@@ -29,13 +29,6 @@
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
 
-//struct for clock time variables
-struct clock_data{
-	uint8_t hours;   // 00-23
-	uint8_t minutes; // 00-59
-	uint8_t seconds; // 00-59
-};
-
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -60,6 +53,15 @@ UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 
+//number of ADC channels in conversion sequence
+#define ADC_BUF_SIZE 3
+
+//buffer for storing ADC readings from each channel
+volatile uint16_t adc_buffer[ADC_BUF_SIZE];
+
+//index for next buffer position
+volatile uint8_t adc_buf_ix = 0;
+
 //LCD project
 TextLCDType lcd;
 
@@ -75,28 +77,29 @@ static void MX_TIM2_Init(void);
 static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
 
-// set clock time function
-void cd_set(struct clock_data * pcd,
-			uint8_t				hrs,
-			uint8_t				min,
-			uint8_t				sec);
-
-//advance clock by 1 second
-void cd_tick(struct clock_data *pcd);
-
-//print clock time through UART
-void uart_print_cd(UART_HandleTypeDef *huart, struct clock_data *pcd);
-
-//display clock time on the LCD
-void lcd_print_cd(TextLCDType *hlcd, struct clock_data *pcd);
-
-//wait until user button is pressed and released
-void wait_for_button_press(void);
-
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+//called automatically when an ADC conversion finishes
+void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc){
+
+	//check that interrupt came from ADC1
+	if(hadc->Instance == ADC1){
+		//store converted value in buffer
+		adc_buffer[adc_buf_ix] = (uint16_t) HAL_ADC_GetValue(hadc);
+
+		//move to next position in buffer
+		adc_buf_ix++;
+
+		//restart at beginning when buffer is full
+		if(adc_buf_ix >= ADC_BUF_SIZE){
+
+			adc_buf_ix = 0;
+		}
+	}
+}
 
 float normalize_12bit(uint16_t x){
 
@@ -110,7 +113,7 @@ float normalize_12bit_posneg(uint16_t x){
 	return 2.0f * (x / 4095.0f) - 1.0f;
 }
 
-
+/*
 uint16_t read_one_adc_value(ADC_HandleTypeDef * hadc){
 	//start ADC conversion
 	HAL_ADC_Start(hadc);
@@ -123,106 +126,7 @@ uint16_t read_one_adc_value(ADC_HandleTypeDef * hadc){
 	//return measured value
 	return (uint16_t) reading;
 }
-
-
-void cd_set(struct clock_data * pcd,
-			uint8_t				hrs,
-			uint8_t				min,
-			uint8_t				sec){
-
-	pcd->hours 		= hrs;
-	pcd->minutes	= min;
-	pcd->seconds	= sec;
-}
-
-
-void cd_tick(struct clock_data *pcd){
-
-	//advance clock by 1 second
-	pcd->seconds++;
-
-	//check if a minute passed
-	if(pcd->seconds >= 60){
-		pcd->seconds = 0;
-		pcd->minutes++;
-
-		//check if an hour passed
-		if(pcd->minutes >= 60){
-			pcd->minutes = 0;
-			pcd->hours++;
-
-			//reset clock after 23:59:59
-			if(pcd->hours >= 24){
-				pcd->hours = 0;
-			}
-		}
-	}
-}
-
-//print clock time like HH:MM:SS
-void uart_print_cd(UART_HandleTypeDef *huart, struct clock_data *pcd){
-
-	char str[20];
-	uint16_t str_len;
-
-	//format clock with leading zeros
-	str_len = sprintf(str,
-					  "\r%02u:%02u:%02u",
-					  pcd->hours,
-					  pcd->minutes,
-					  pcd->seconds);
-
-	//send formatted time through UART
-	HAL_UART_Transmit(huart,
-					  (uint8_t *)str,
-					  str_len,
-					  HAL_MAX_DELAY);
-}
-
-//display clock time on right corner
-void lcd_print_cd(TextLCDType *hlcd, struct clock_data *pcd){
-
-	char str[17];
-
-	//convert clock values to HH:MM:SS format
-	snprintf(str,
-			 sizeof(str),
-			 "%02u:%02u:%02u",
-			 pcd->hours,
-			 pcd->minutes,
-			 pcd->seconds);
-
-	//move cursor to column 8 on 2nd row
-	TextLCD_Position(hlcd, 8, 1);
-
-	//display formatted time
-	TextLCD_PutStr(hlcd, str);
-}
-
-//wait until user button is pressed and released
-void wait_for_button_press(void){
-
-	//read button state before it's pressed
-	GPIO_PinState idle_state = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
-
-	//wait until button changes state
-	while(HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == idle_state){
-
-		//do nothing while waiting for press
-	}
-
-	//delay to reduce button bouncing
-	HAL_Delay(20);
-
-	//wait until button is released
-	while(HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) != idle_state){
-
-		//do nothing while waiting for release
-	}
-
-	HAL_Delay(20);
-
-}
+*/
 
 /* USER CODE END 0 */
 
@@ -269,8 +173,11 @@ int main(void)
   TextLCD_Clear(&lcd);
 
   //display startup message
-  TextLCD_Position(&lcd, 0, 0);
-  TextLCD_PutStr(&lcd, "Welcome Sonny :)");
+  TextLCD_Position(&lcd, 7, 1);
+  TextLCD_PutStr(&lcd, "Hejsan :)");
+
+  //start continuous ADC conversions using interrupts
+  HAL_ADC_Start_IT(&hadc1);
 
   /* USER CODE END 2 */
 
@@ -279,26 +186,42 @@ int main(void)
   while (1)
   {
 
-	  //read analog value from joystick
-	  uint16_t adc_value = read_one_adc_value(&hadc1);
+	  //read ADC values from buffer
+	  uint16_t adc_x 	 = adc_buffer[0];
+	  uint16_t adc_y 	 = adc_buffer[1];
+	  uint16_t adc_photo = adc_buffer[2];
 
-	  //normalize ADC value from 0.0 to 1.0
-	  float normalized = normalize_12bit(adc_value);
+	  //normalize both joystick axes
+	  float x 		 	 = normalize_12bit_posneg(adc_x);
+	  float y 	  		 = normalize_12bit_posneg(adc_y);
 
-	  //normalize ADC value from -1.0 to 1.0
-	  float normalized_posneg = normalize_12bit_posneg(adc_value);
+	  //strings for LCD output
+	  char str_x[17];
+	  char str_y[17];
+	  char str_photo[17];
 
-	  //string for LCD output
-	  char str[17];
+	  //format x and y
+	  snprintf(str_x, sizeof(str_x), "%+0.2fx", x);
+	  snprintf(str_y, sizeof(str_y), "%+0.2fy", y);
 
-	  //format joystick position with sign(+/-) and 2 decimals
-	  snprintf(str, sizeof(str), "joystick: %+0.2f", normalized_posneg);
+	  //normalize and invert photoresistor value
+	  float photo = 1.0f - normalize_12bit(adc_photo);
+	  //display photoresistor
+	  snprintf(str_photo, sizeof(str_photo), "%.3fL", photo);
 
-	  //move cursor to beginning of LCD
+
+	  //display x
+	  TextLCD_Position(&lcd, 0, 0);
+	  TextLCD_PutStr(&lcd, str_x);
+
+	  //display y
 	  TextLCD_Position(&lcd, 0, 1);
+	  TextLCD_PutStr(&lcd, str_y);
 
-	  //display ADC value
-	  TextLCD_PutStr(&lcd, str);
+	  //display photoresistor
+	  TextLCD_Position(&lcd, 10, 0);
+	  TextLCD_PutStr(&lcd, str_photo);
+
 
 	  //wait
 	  HAL_Delay(500);
@@ -384,11 +307,11 @@ static void MX_ADC1_Init(void)
   hadc1.Init.ClockPrescaler = ADC_CLOCK_ASYNC_DIV1;
   hadc1.Init.Resolution = ADC_RESOLUTION_12B;
   hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
-  hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
+  hadc1.Init.ScanConvMode = ADC_SCAN_ENABLE;
   hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
   hadc1.Init.LowPowerAutoWait = DISABLE;
-  hadc1.Init.ContinuousConvMode = DISABLE;
-  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.ContinuousConvMode = ENABLE;
+  hadc1.Init.NbrOfConversion = 3;
   hadc1.Init.DiscontinuousConvMode = DISABLE;
   hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
   hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
@@ -408,6 +331,24 @@ static void MX_ADC1_Init(void)
   sConfig.SingleDiff = ADC_SINGLE_ENDED;
   sConfig.OffsetNumber = ADC_OFFSET_NONE;
   sConfig.Offset = 0;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Regular Channel
+  */
+  sConfig.Channel = ADC_CHANNEL_2;
+  sConfig.Rank = ADC_REGULAR_RANK_2;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Regular Channel
+  */
+  sConfig.Channel = ADC_CHANNEL_3;
+  sConfig.Rank = ADC_REGULAR_RANK_3;
   if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
