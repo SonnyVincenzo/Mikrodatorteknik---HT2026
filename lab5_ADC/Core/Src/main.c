@@ -56,11 +56,11 @@ UART_HandleTypeDef huart2;
 //number of ADC channels in conversion sequence
 #define ADC_BUF_SIZE 3
 
-//buffer for storing ADC readings from each channel
-volatile uint16_t adc_buffer[ADC_BUF_SIZE];
 
+//buffer for storing ADC readings from each channel
+uint16_t adc_buffer[ADC_BUF_SIZE];
 //index for next buffer position
-volatile uint8_t adc_buf_ix = 0;
+uint8_t adc_buf_ix = 0;
 
 //LCD project
 TextLCDType lcd;
